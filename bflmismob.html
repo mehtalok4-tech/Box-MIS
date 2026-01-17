@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Box MIS Mobile</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body{font-family:Arial;background:#f4f6f8;margin:0}
+.hidden{display:none}
+
+.header{
+ background:#1f2937;color:#fff;
+ padding:15px;text-align:center;font-size:18px
+}
+
+.card{
+ background:#fff;margin:10px;padding:15px;
+ border-radius:10px;box-shadow:0 2px 4px rgba(0,0,0,.1)
+}
+
+input,select,button{
+ width:100%;padding:12px;margin:8px 0;font-size:16px
+}
+
+button{
+ background:#2563eb;color:#fff;border:none;border-radius:6px
+}
+
+.stats{
+ display:grid;grid-template-columns:1fr 1fr;gap:10px
+}
+
+.stat{
+ text-align:center;padding:15px;border-radius:8px;font-weight:bold
+}
+
+.total{background:#dbeafe}
+.inuse{background:#fff3cd}
+.returned{background:#d4edda}
+.overdue{background:#f8d7da}
+
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px;border-bottom:1px solid #ddd;text-align:center}
+th{background:#1f2937;color:#fff}
+
+.inuse-row{background:#fff3cd}
+.returned-row{background:#d4edda}
+.overdue-row{background:#f8d7da;font-weight:bold}
+
+@media print{
+ body *{visibility:hidden}
+ table,table *{visibility:visible}
+ table{position:absolute;top:0;left:0;width:100%}
+}
+</style>
+</head>
+
+<body>
+
+<div class="header">📦 Box MIS – Mobile</div>
+
+<!-- LOGIN -->
+<div class="card" id="loginBox">
+ <h3>Login</h3>
+ <input id="username" placeholder="Username">
+ <input id="password" type="password" placeholder="Password">
+ <button onclick="doLogin()">Login</button>
+ <p id="msg" style="color:red"></p>
+</div>
+
+<!-- APP -->
+<div class="hidden" id="app">
+
+<div class="card">
+ <input type="file" accept=".csv" onchange="loadCSV(event)">
+ <select id="custFilter" onchange="render()">
+  <option value="All">All Customers</option>
+ </select>
+ <select id="printStatus">
+  <option value="All">All Status</option>
+  <option value="In Use">In Use</option>
+  <option value="Returned">Returned</option>
+  <option value="Overdue">Overdue</option>
+ </select>
+ <button onclick="printSheet()">🖨️ Print</button>
+</div>
+
+<div class="stats card">
+ <div class="stat total">Total<br>135</div>
+ <div class="stat inuse">In Use<br><span id="inUse">0</span></div>
+ <div class="stat returned">Returned<br><span id="returned">0</span></div>
+ <div class="stat overdue">Overdue<br><span id="overdue">0</span></div>
+</div>
+
+<div class="card"><canvas id="chart"></canvas></div>
+
+<div class="card">
+<table>
+<thead>
+<tr>
+<th>Box</th><th>Customer</th><th>Days</th><th>Status</th>
+</tr>
+</thead>
+<tbody id="tbody"></tbody>
+</table>
+</div>
+
+</div>
+
+<script>
+let data=[], chart;
+
+// ✅ MOBILE SAFE LOGIN
+function doLogin(){
+ const u=document.getElementById("username").value;
+ const p=document.getElementById("password").value;
+ const m=document.getElementById("msg");
+
+ if(u==="admin" && p==="1234"){
+   document.getElementById("loginBox").classList.add("hidden");
+   document.getElementById("app").classList.remove("hidden");
+ } else {
+   m.innerText="❌ Invalid username or password";
+ }
+}
+
+function loadCSV(e){
+ const r=new FileReader();
+ r.onload=()=>parseCSV(r.result);
+ r.readAsText(e.target.files[0]);
+}
+
+function parseCSV(text){
+ data=[];
+ const filter=document.getElementById("custFilter");
+ filter.innerHTML='<option value="All">All Customers</option>';
+
+ let rows=text.trim().split("\n").slice(1);
+ rows.forEach(row=>{
+  let c=row.split(",");
+  if(!c[0]||!c[1]||!c[2]) return;
+
+  let issue=new Date(c[2]);
+  let days=Math.floor((new Date()-issue)/86400000);
+  let status=c[3]?.trim() || (days>15?"Overdue":"In Use");
+
+  data.push({box:c[0],cust:c[1],days,status});
+
+  if(![...filter.options].some(o=>o.value===c[1])){
+    filter.add(new Option(c[1],c[1]));
+  }
+ });
+ render();
+}
+
+function render(){
+ const tbody=document.getElementById("tbody");
+ tbody.innerHTML="";
+ let i=0,r=0,o=0;
+ let f=document.getElementById("custFilter").value;
+
+ data.filter(d=>f==="All"||d.cust===f).forEach(d=>{
+  let tr=document.createElement("tr");
+  tr.className=d.status==="Returned"?"returned-row":d.status==="Overdue"?"overdue-row":"inuse-row";
+  tr.innerHTML=`<td>${d.box}</td><td>${d.cust}</td><td>${d.days}</td><td>${d.status}</td>`;
+  tbody.appendChild(tr);
+
+  d.status==="Returned"?r++:d.status==="Overdue"?o++:i++;
+ });
+
+ document.getElementById("inUse").innerText=i;
+ document.getElementById("returned").innerText=r;
+ document.getElementById("overdue").innerText=o;
+
+ drawChart(i,r,o);
+}
+
+function drawChart(i,r,o){
+ if(chart) chart.destroy();
+ chart=new Chart(document.getElementById("chart"),{
+  type:"doughnut",
+  data:{labels:["In Use","Returned","Overdue"],datasets:[{data:[i,r,o]}]}
+ });
+}
+
+function printSheet(){
+ if(data.length===0){alert("No data");return;}
+ let s=document.getElementById("printStatus").value;
+ let rows=document.querySelectorAll("#tbody tr");
+
+ rows.forEach(r=>{
+  let st=r.cells[3].innerText;
+  r.style.display=(s==="All"||st===s)?"":"none";
+ });
+
+ window.print();
+ rows.forEach(r=>r.style.display="");
+}
+</script>
+
+</body>
+</html>
